@@ -22,6 +22,7 @@
 #include "ATen/Context.h" // @manual
 #include "ATen/cuda/CUDAContext.h"
 #include "c10/core/CPUAllocator.h"
+#include "c10/cuda/CUDACachingAllocator.h"
 #include "c10/cuda/CUDAStream.h"
 
 #ifdef FBCODE_AIT
@@ -36,18 +37,27 @@ AITemplatePyTorchCachingAllocator::AITemplatePyTorchCachingAllocator() {
   TORCH_CHECK(cuda_allocator_ != nullptr);
 }
 
+// Use the CUDA allocator's own raw API (raw_alloc / raw_delete), not
+// c10::Allocator::raw_allocate / raw_deallocate. The latter are only valid for
+// allocators whose DataPtr context is the data pointer and whose raw_deleter()
+// is non-null (the native caching allocator). Other CUDA allocators (e.g. the
+// Sigrid ServingAllocator) keep their block metadata in the DataPtr context,
+// so raw_allocate fails its internal assert, AIT model creation throws, and the
+// predictor silently falls back to the unlowered TorchScript module. For the
+// native allocator raw_alloc / raw_delete are the same allocation on the
+// current stream and the same free, so behavior there is unchanged.
 void* AITemplatePyTorchCachingAllocator::Allocate(size_t num_bytes) {
   if (num_bytes == 0) {
     return nullptr;
   }
-  return cuda_allocator_->raw_allocate(num_bytes);
+  return c10::cuda::CUDACachingAllocator::raw_alloc(num_bytes);
 }
 
 void AITemplatePyTorchCachingAllocator::Free(void* ptr) {
   if (!ptr) {
     return;
   }
-  cuda_allocator_->raw_deallocate(ptr);
+  c10::cuda::CUDACachingAllocator::raw_delete(ptr);
 }
 
 namespace {
