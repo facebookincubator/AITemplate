@@ -43,6 +43,8 @@ class markdownTable:
     padding_char (str): Custom character to fill extra and normal padding with. Default is a blank space.
     newline_char (str): Custom character to be used for indicating a newline
     float_rounding (int): decimal place to round float values to. Default is 2, but can also be set to 'None' to show complete values
+                   Only the generated table is rounded; the input data
+                   is not modified.
     Methods
     -------
     getHeader()
@@ -106,11 +108,17 @@ class markdownTable:
             padding[item] = len(item)
         for item in self.data:
             for key in item.keys():
-                if type(item[key]) is float and self.float_rounding:
-                    item[key] = round(item[key], self.float_rounding)
-                if (padding[key] - self.padding_width) < len(str(item[key])):
-                    padding[key] = len(str(item[key])) + self.padding_width
+                value_len = len(self.formatValue(item[key]))
+                if (padding[key] - self.padding_width) < value_len:
+                    padding[key] = value_len + self.padding_width
         return padding
+
+    def formatValue(self, value):
+        # Round a copy, so that self.data keeps the full values and a later
+        # setParams(float_rounding=...) still applies to them
+        if type(value) is float and self.float_rounding:
+            value = round(value, self.float_rounding)
+        return str(value)
 
     def getRowSepStr(self):
         row_sep_str = ""
@@ -167,9 +175,10 @@ class markdownTable:
         rows = ""
         for ix, item in enumerate(self.data):
             for key in self.data[0].keys():
-                margin = self.var_padding[key] - len(str(item[key]))
+                value = self.formatValue(item[key])
+                margin = self.var_padding[key] - len(value)
                 right = self.getMargin(margin)
-                rows += "|" + str(item[key]).rjust(
+                rows += "|" + value.rjust(
                     self.var_padding[key] - right, self.padding_char
                 ).ljust(self.var_padding[key], self.padding_char)
             rows += "|"
